@@ -36,11 +36,15 @@ const RULES = `Data model rules for linkeddata.lt (read before writing SPARQL):
 - There is no full-text index and the server stops queries after 60 s: avoid FILTER(CONTAINS(...)) over all
   legal entities; bind specific IRIs or codes instead.
 - Before writing a non-trivial query, call list_example_queries / get_example_query and get_uri_scheme.
-- In answers, cite the entity IRIs that support each claim; in a table, give each row its own IRI (e.g. the taxes/ or legal-entities/ document). Never assert a link between a person and a company
+- In answers, cite the entity IRIs that support each claim; in a table, give each row its own IRI (e.g. the taxes/ or legal-entities/ document).
+- Be transparent about selection. State every filter and assumption in your answer (dates or periods,
+  thresholds, territory, which snapshot). If you drop rows the query returned (stale records, small amounts,
+  another area), say how many and which ones, or list them briefly. The reader must be able to tell
+  "not in the data" from "left out by you". Never assert a link between a person and a company
   that the data does not show; links matched by name (not code) may be wrong.`;
 
 const server = new McpServer(
-  { name: "linkeddata-lt", version: "0.1.1" },
+  { name: "linkeddata-lt", version: "0.1.2" },
   { instructions: RULES },
 );
 
@@ -74,6 +78,12 @@ server.registerTool(
     try {
       const r = await runQuery(query, { maxRows: max_rows });
       let text = r.text;
+      const rows = /^(\d+) row\(s\)/.exec(text)?.[1];
+      if (rows && Number(rows) > 0) {
+        text +=
+          `\n\nReminder: this query returned ${rows} row(s). In your answer, state the filters you used ` +
+          `and account for every row: if you show fewer than ${rows}, say how many and which ones you left out and why.`;
+      }
       if (r.empty && !r.hasGraph) {
         text +=
           "\n\nHint: the query has no GRAPH clause. All data is in named graphs - wrap each " +

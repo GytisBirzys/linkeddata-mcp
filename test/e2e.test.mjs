@@ -39,6 +39,7 @@ test("tools over stdio", async () => {
     let r = await client.callTool({ name: "sparql_query", arguments: { query: "SELECT * WHERE { GRAPH ?g { ?s ?p ?o } }" } });
     assert.match(r.content[0].text, /Telia Lietuva/);
     assert.match(received.at(-1), /LIMIT 100$/);
+    assert.match(r.content[0].text, /Reminder: this query returned 1 row\(s\)/);
 
     r = await client.callTool({ name: "sparql_query", arguments: { query: "SELECT * WHERE { ?s ?p ?o }" } });
     assert.match(r.content[0].text, /no GRAPH clause/);
