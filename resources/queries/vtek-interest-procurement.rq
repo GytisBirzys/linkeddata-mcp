@@ -1,0 +1,50 @@
+# VTEK private interests × public procurement (etl/procurement, CVP IS contracts): officials
+# whose declared tie is to a legal entity that won public contracts, joined by the bare JAR
+# code both pipelines mint (legal-entities/{jar}/#this) — no lookup in either direction.
+# The declarant's own "takes part in public procurement" flag is shown beside the facts.
+# Needs the procurement dataset and the full JAR register loaded (an empty result without them).
+PREFIX foaf:  <http://xmlns.com/foaf/0.1/>
+PREFIX org:   <http://www.w3.org/ns/org#>
+PREFIX rov:   <http://www.w3.org/ns/regorg#>
+PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
+PREFIX epo:   <http://data.europa.eu/a4g/ontology#>
+PREFIX ltlod: <http://linkeddata.lt/ns#>
+
+SELECT ?official ?entity ?tie_role ?declared_procurement
+    (COUNT(DISTINCT ?contract) AS ?contracts) (SUM(?amount) AS ?total_eur)
+WHERE
+{
+    GRAPH ?interestGraph
+    {
+        ?tie ltlod:interestOrganization ?org ;
+            org:member ?person ;
+            org:role ?role ;
+            ltlod:organizationName ?entity .
+        OPTIONAL { ?tie ltlod:inPublicProcurement ?declared_procurement }
+    }
+    # ownership and control ties only. Left out: a declared workplace or employment (an
+    # official employed by a contracting university or municipal administration), and plain,
+    # honorary, committee or "other" membership, e.g. in a mass-membership organisation —
+    # none of them is a stake in the contractor.
+    # the tie nature is the role concept's skos:notation (read it below, do not parse the IRI)
+    FILTER(?roleCode IN ("akcininkas",
+        "dalininkas", "savininkas", "vadovas", "vadovas-ar-jo-pavaduotojas", "valdybos-narys",
+        "kolegialaus-valdymo-organo-narys", "pirmininkas", "pirmininkas-ar-jo-pavaduotojas"))
+    GRAPH ?contractGraph
+    {
+        ?contract a epo:Contract ;
+            epo:bindsContractor ?contractor ;
+            epo:hasContractValue ?value .
+        ?contractor epo:playedBy ?org .
+        ?value epo:hasAmountValue ?amount .
+    }
+    # private-sector companies only (the JAR legal form's sector, skos:scopeNote "Privatus"):
+    # a board seat in an association, a public institution (VšĮ) or a university council is
+    # usually an ex officio public role, not a private stake. Needs the full JAR register.
+    GRAPH ?entityGraph { ?org rov:companyType ?form }
+    GRAPH ?formGraph { ?form skos:scopeNote "Privatus"@lt }
+    GRAPH ?personGraph { ?person foaf:name ?official }
+    GRAPH ?roleGraph { ?role skos:notation ?roleCode ; skos:prefLabel ?tie_role . FILTER(LANG(?tie_role) = "lt") }
+}
+GROUP BY ?official ?entity ?tie_role ?declared_procurement
+ORDER BY DESC(?total_eur)

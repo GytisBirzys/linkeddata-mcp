@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.3",
+  "name": "linkeddata-lt",
+  "display_name": "linkeddata.lt",
+  "version": "0.1.0",
+  "description": "Lietuvos atvirųjų duomenų žinių grafas (linkeddata.lt): SPARQL užklausos, įmonių profiliai, pavyzdinės užklausos.",
+  "author": {
+    "name": "Gytis Martinas",
+    "url": "https://liepu27.lt"
+  },
+  "license": "Apache-2.0",
+  "server": {
+    "type": "node",
+    "entry_point": "server/dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/dist/index.js"]
+    }
+  },
+  "tools": [
+    {
+      "name": "sparql_query",
+      "description": "Run a read-only SPARQL query on linkeddata.lt"
+    },
+    {
+      "name": "lookup_company",
+      "description": "Company profile by JAR code"
+    },
+    {
+      "name": "describe_entity",
+      "description": "All facts about an entity plus incoming links"
+    },
+    {
+      "name": "list_example_queries",
+      "description": "List curated example queries"
+    },
+    {
+      "name": "get_example_query",
+      "description": "Get one example query"
+    },
+    {
+      "name": "get_uri_scheme",
+      "description": "URI scheme and data model"
+    }
+  ],
+  "compatibility": {
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "homepage": "https://github.com/GytisBirzys/linkeddata-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GytisBirzys/linkeddata-mcp"
+  }
+}

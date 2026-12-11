@@ -1,0 +1,27 @@
+# Cross-domain: persons × constituencies (single-member seats).
+# Seimas members elected in each electoral district (apygarda). The single-member
+# seat (org:Membership tenure) carries ltlod:electoralDistrict -> constituencies/.
+# Party-list members ("Pagal sąrašą") have no district and do not appear.
+# Districts are redrawn every election, so each is term-scoped; the current
+# term's districts come first.
+PREFIX epvoc: <https://data.europarl.europa.eu/def/epvoc#>
+PREFIX foaf:  <http://xmlns.com/foaf/0.1/>
+PREFIX org:   <http://www.w3.org/ns/org#>
+PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
+PREFIX ltlod: <http://linkeddata.lt/ns#>
+
+SELECT ?term ?district ?member
+WHERE
+{
+    GRAPH ?personGraph
+    {
+        ?membership org:member ?person ;
+            ltlod:electoralDistrict ?d ;
+            epvoc:memberDuringParliamentaryTerm ?t .
+        ?person foaf:name ?member .
+    }
+    GRAPH ?termGraph { ?t skos:prefLabel ?term }
+    GRAPH ?districtGraph { ?d skos:prefLabel ?district }
+}
+ORDER BY DESC(?term) ?district
+LIMIT 20

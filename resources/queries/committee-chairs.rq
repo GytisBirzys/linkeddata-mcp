@@ -1,0 +1,52 @@
+# Cross-domain: seimas persons × org-units × position-types taxonomy × parties
+# × photos. Who currently chairs Seimas committees, commissions and factions —
+# role concepts matched by their Lithuanian label ("pirmininkas"/"seniūnas") —
+# with their nominating party and official portrait.
+PREFIX dct:   <http://purl.org/dc/terms/>
+PREFIX foaf:  <http://xmlns.com/foaf/0.1/>
+PREFIX org:   <http://www.w3.org/ns/org#>
+PREFIX skos:  <http://www.w3.org/2004/02/skos/core#>
+PREFIX time:  <http://www.w3.org/2006/time#>
+PREFIX ltlod: <http://linkeddata.lt/ns#>
+
+SELECT ?unit ?chair ?party ?since ?photo
+WHERE
+{
+    # memberships, intervals and instants are #fragments of the person's document
+    GRAPH ?personGraph
+    {
+        ?membership a org:Membership ;
+            org:member ?person ;
+            org:organization ?org ;
+            org:role ?roleConcept ;
+            org:memberDuring ?interval .
+        FILTER NOT EXISTS { ?interval time:hasEnd ?end }
+        OPTIONAL { ?interval time:hasBeginning/time:inXSDDate ?since }
+        ?person foaf:name ?chair .
+        # photos.trig reuses the person's graph name
+        OPTIONAL { ?person foaf:depiction ?photo . FILTER(CONTAINS(STR(?photo), "lrs.lt")) }
+    }
+
+    GRAPH ?roleGraph
+    {
+        ?roleConcept skos:prefLabel ?role .
+        FILTER(LANG(?role) = "lt" &&
+               (CONTAINS(LCASE(STR(?role)), "pirminink") || CONTAINS(LCASE(STR(?role)), "seniūn")))
+        FILTER(!CONTAINS(LCASE(STR(?role)), "pavaduotoj"))   # skip deputies
+    }
+
+    GRAPH ?orgGraph { ?org skos:prefLabel ?unit }
+    # the party that nominated them for the current seat (a person nominated by
+    # different parties in different terms carries every one on foaf:Person)
+    OPTIONAL {
+        GRAPH ?tenureGraph
+        {
+            ?tenure org:member ?person ;
+                ltlod:nominatedBy ?partyEntity ;
+                org:memberDuring ?tenureInterval .
+            FILTER NOT EXISTS { ?tenureInterval time:hasEnd ?tenureEnd }
+        }
+        GRAPH ?partyGraph { ?partyEntity skos:prefLabel ?party }
+    }
+}
+ORDER BY ?unit
