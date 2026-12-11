@@ -10,6 +10,8 @@ const TIMEOUT_MS = 65_000; // the server cancels queries after 60 s
 const MIN_INTERVAL_MS = 500; // at most ~2 requests per second
 const CACHE_TTL_MS = 60 * 60 * 1000; // data refreshes nightly; 1 h is safe
 const DEFAULT_LIMIT = 100;
+const MAX_BYTES = Number(process.env.LTLOD_MAX_BYTES ?? 5 * 1024 * 1024); // response size cap
+const CACHE_MAX_ENTRIES = 500;
 
 export type QueryForm = "SELECT" | "ASK" | "CONSTRUCT" | "DESCRIBE";
 
@@ -21,7 +23,10 @@ function stripCommentsAndStrings(q: string): string {
     .replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""')
     .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')
     .replace(/<[^<>\s]*>/g, "<>") // IRIs may contain '#'
-    .replace(/#[^\n]*/g, "");
+    .replace(/#[^\n]*/g, "")
+    // variables (?add, $copy) and prefixed names (ex:create) are not keywords
+    .replace(/[?$][A-Za-z0-9_\u00C0-\uFFFF]+/g, "?v")
+    .replace(/[A-Za-z_][\w\-.]*:[\w\-.]*|:[\w\-.]+/g, "p:n");
 }
 
 const UPDATE_KEYWORDS =
@@ -31,6 +36,12 @@ export function analyse(query: string): { form: QueryForm; hasLimit: boolean; ha
   const bare = stripCommentsAndStrings(query);
   if (UPDATE_KEYWORDS.test(bare)) {
     throw new SparqlError("Only read-only queries (SELECT, ASK, CONSTRUCT, DESCRIBE) are allowed.");
+  }
+  if (/\bSERVICE\b/i.test(bare)) {
+    throw new SparqlError(
+      "Federated queries (SERVICE) are not allowed: they make linkeddata.lt query other servers. " +
+        "Query linkeddata.lt only; Wikidata ids are already linked via owl:sameAs.",
+    );
   }
   const m = bare.match(/\b(SELECT|ASK|CONSTRUCT|DESCRIBE)\b/i);
   if (!m) throw new SparqlError("Could not find SELECT, ASK, CONSTRUCT or DESCRIBE in the query.");
@@ -48,6 +59,43 @@ let queue: Promise<unknown> = Promise.resolve();
 let lastRequest = 0;
 const cache = new Map<string, { at: number; value: string }>();
 
+export function cacheSet(key: string, value: string): void {
+  const now = Date.now();
+  cache.delete(key);
+  cache.set(key, { at: now, value });
+  for (const [k, e] of cache) {
+    if (cache.size <= CACHE_MAX_ENTRIES && now - e.at < CACHE_TTL_MS) break;
+    cache.delete(k); // oldest first: expired or over the limit
+  }
+}
+
+export function cacheSize(): number {
+  return cache.size;
+}
+
+/** Read a response body, aborting once it exceeds MAX_BYTES. */
+async function readCapped(res: Response): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_BYTES) {
+      await reader.cancel();
+      throw new SparqlError(
+        `The response is larger than ${Math.round(MAX_BYTES / 1024 / 1024)} MB and was cut off. ` +
+          "Narrow the query: a smaller LIMIT, fewer variables, aggregate with COUNT/SUM, or SELECT instead of CONSTRUCT.",
+      );
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
 function schedule<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(async () => {
     const wait = lastRequest + MIN_INTERVAL_MS - Date.now();
@@ -62,7 +110,11 @@ function schedule<T>(fn: () => Promise<T>): Promise<T> {
 async function post(query: string, accept: string): Promise<string> {
   const key = accept + "\n" + query;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    cache.delete(key); // move to the end: most recently used
+    cache.set(key, hit);
+    return hit.value;
+  }
 
   const body = await schedule(async () => {
     let res: Response;
@@ -86,18 +138,18 @@ async function post(query: string, accept: string): Promise<string> {
       }
       throw new SparqlError(`Network error: ${(e as Error).message}`);
     }
-    const text = await res.text();
     if (!res.ok) {
+      const text = (await res.text()).slice(0, 1500);
       const hint =
         res.status === 503 || res.status === 504
           ? " The query probably took too long (60 s limit) - narrow it."
           : "";
-      throw new SparqlError(`SPARQL endpoint returned HTTP ${res.status}.${hint}\n${text.slice(0, 1500)}`);
+      throw new SparqlError(`SPARQL endpoint returned HTTP ${res.status}.${hint}\n${text}`);
     }
-    return text;
+    return readCapped(res);
   });
 
-  cache.set(key, { at: Date.now(), value: body });
+  cacheSet(key, body);
   return body;
 }
 

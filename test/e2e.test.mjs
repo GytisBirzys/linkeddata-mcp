@@ -10,6 +10,13 @@ const server = http.createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", () => {
     received.push(body);
+    if (/epo:/.test(body)) { res.statusCode = 500; res.end("boom"); return; }
+    if (/BIGRESPONSE/.test(body)) {
+      res.setHeader("Content-Type", "application/sparql-results+json");
+      res.end(JSON.stringify({ head: { vars: ["o"] }, results: { bindings: Array.from({ length: 5000 },
+        () => ({ o: { type: "literal", value: "x".repeat(100) } })) } }));
+      return;
+    }
     res.setHeader("Content-Type", "application/sparql-results+json");
     const empty = !/GRAPH/.test(body);
     res.end(JSON.stringify({ head: { vars: ["s", "p", "o"] }, results: { bindings: empty ? [] : [
@@ -22,7 +29,7 @@ const server = http.createServer((req, res) => {
 test("tools over stdio", async () => {
   await new Promise((r) => server.listen(0, r));
   const transport = new StdioClientTransport({ command: "node", args: ["dist/index.js"],
-    env: { ...process.env, LTLOD_ENDPOINT: `http://127.0.0.1:${server.address().port}/sparql` } });
+    env: { ...process.env, LTLOD_MAX_BYTES: "100000", LTLOD_ENDPOINT: `http://127.0.0.1:${server.address().port}/sparql` } });
   const client = new Client({ name: "test", version: "0" });
   await client.connect(transport);
   try {
@@ -42,6 +49,18 @@ test("tools over stdio", async () => {
     r = await client.callTool({ name: "lookup_company", arguments: { code: "121215434" } });
     assert.match(r.content[0].text, /## Register \(JAR\)/);
     assert.match(r.content[0].text, /procurement/);
+    // partial results: the procurement block failed, the others are still there
+    assert.notEqual(r.isError, true);
+    assert.match(r.content[0].text, /Could not fetch this block: SPARQL endpoint returned HTTP 500/);
+    assert.match(r.content[0].text, /## Taxes \(VMI\)[\s\S]*Telia Lietuva/);
+
+    // response size cap
+    r = await client.callTool({ name: "sparql_query", arguments: { query: "SELECT * WHERE { GRAPH ?g { ?s ?p \"BIGRESPONSE\" } }" } });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /larger than/);
+
+    r = await client.callTool({ name: "sparql_query", arguments: { query: "SELECT ?add WHERE { GRAPH ?g { ?add ?p ?o } }" } });
+    assert.notEqual(r.isError, true);
 
     r = await client.callTool({ name: "describe_entity", arguments: { uri: "https://linkeddata.lt/admin-units/13/#this" } });
     assert.match(r.content[0].text, /Incoming links/);

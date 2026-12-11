@@ -37,3 +37,23 @@ test("prefix shortening keeps linkeddata.lt IRIs full, hides WKT", () => {
   assert.match(out, /<https:\/\/linkeddata.lt\/admin-units\/21\/#this> \| geosparql:asWKT \| \[WKT geometry/);
   assert.match(out, /Prefixes: geosparql: <http:\/\/www.opengis.net\/ont\/geosparql#>/);
 });
+
+test("variables and prefixed names that look like keywords are allowed", () => {
+  assert.equal(analyse("SELECT ?add ?copy WHERE { GRAPH ?g { ?add ?p ?copy } }").form, "SELECT");
+  assert.equal(analyse("SELECT $with WHERE { GRAPH ?g { ?s ex:create $with } }").form, "SELECT");
+  assert.equal(analyse("PREFIX ex: <http://e/> SELECT * WHERE { GRAPH ?g { ?s ex:delete ?o } }").form, "SELECT");
+  assert.throws(() => analyse("ADD <http://a> TO <http://b>"));
+  assert.throws(() => analyse("WITH <http://g> DELETE { ?s ?p ?o } WHERE { ?s ?p ?o }"));
+});
+
+test("federated SERVICE queries are rejected", () => {
+  assert.throws(() => analyse("SELECT * WHERE { SERVICE <https://query.wikidata.org/sparql> { ?s ?p ?o } }"), /SERVICE/);
+  assert.equal(analyse('SELECT * WHERE { GRAPH ?g { ?s ?p "public service" } }').form, "SELECT");
+  assert.equal(analyse("SELECT ?service WHERE { GRAPH ?g { ?service ?p ?o } }").form, "SELECT");
+});
+
+test("cache drops entries over the limit, oldest first", async () => {
+  const { cacheSet, cacheSize } = await import("../dist/sparql.js");
+  for (let i = 0; i < 600; i++) cacheSet("k" + i, "v");
+  assert.equal(cacheSize(), 500);
+});

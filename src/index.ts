@@ -40,7 +40,7 @@ const RULES = `Data model rules for linkeddata.lt (read before writing SPARQL):
   that the data does not show; links matched by name (not code) may be wrong.`;
 
 const server = new McpServer(
-  { name: "linkeddata-lt", version: "0.1.0" },
+  { name: "linkeddata-lt", version: "0.1.1" },
   { instructions: RULES },
 );
 
@@ -136,6 +136,16 @@ server.registerTool(
       const entity = `${BASE}legal-entities/${code}/#this`;
       const sections: string[] = [];
 
+      // Each block is fetched on its own: one failing source must not hide the others.
+      const block = async (title: string, query: string, rows: number) => {
+        try {
+          sections.push(`## ${title}\n\n${formatSelect(await select(query), rows)}`);
+        } catch (e) {
+          const msg = e instanceof SparqlError ? e.message : (e as Error).message;
+          sections.push(`## ${title}\n\n⚠ Could not fetch this block: ${msg.split("\n")[0]}`);
+        }
+      };
+
       const reg = await select(
         `SELECT ?s ?p ?o WHERE { GRAPH <${BASE}legal-entities/${code}/> { ?s ?p ?o FILTER(?s != <${BASE}legal-entities/${code}/>) } } ORDER BY ?s ?p LIMIT 100`,
       );
@@ -148,21 +158,24 @@ server.registerTool(
         ["Employment (Sodra)", "employment"],
         ["Taxes (VMI)", "taxes"],
       ] as const) {
-        const r = await select(
+        await block(
+          `${title} <${BASE}${container}/${code}/>`,
           `SELECT ?s ?p ?o WHERE { GRAPH <${BASE}${container}/${code}/> { ?s ?p ?o FILTER(?s != <${BASE}${container}/${code}/>) } } ORDER BY ?s ?p LIMIT 80`,
+          80,
         );
-        sections.push(`## ${title} <${BASE}${container}/${code}/>\n\n${formatSelect(r, 80)}`);
       }
 
-      const insolvency = await select(
+      await block(
+        "Insolvency proceedings (AVNT)",
         `PREFIX ltlod: <http://linkeddata.lt/ns#>
          SELECT ?proceeding ?p ?o WHERE {
            GRAPH ?g { ?proceeding ltlod:insolvent <${entity}> ; ?p ?o }
          } LIMIT 50`,
+        50,
       );
-      sections.push(`## Insolvency proceedings (AVNT)\n\n${formatSelect(insolvency, 50)}`);
 
-      const contracts = await select(
+      await block(
+        "Public procurement contracts won (VPT, last 12 months, >= 10 000 EUR)",
         `PREFIX epo: <http://data.europa.eu/a4g/ontology#>
          SELECT (COUNT(?contract) AS ?contracts) (SUM(?amount) AS ?total_eur)
                 (SAMPLE(?contract) AS ?example_contract)
@@ -177,9 +190,7 @@ server.registerTool(
                }
            } }
          }`,
-      );
-      sections.push(
-        `## Public procurement contracts won (VPT, last 12 months, >= 10 000 EUR)\n\n${formatSelect(contracts, 5)}`,
+        5,
       );
 
       return ok(sections.join("\n\n"));

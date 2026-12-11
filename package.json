@@ -1,12 +1,13 @@
 {
   "name": "linkeddata-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server for Lithuanian Linked Open Data (linkeddata.lt)",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
+    "pretest": "tsc",
     "test": "node --test test/*.test.mjs",
     "pack:mcpb": "node scripts/pack-mcpb.mjs"
   },
